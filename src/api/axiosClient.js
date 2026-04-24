@@ -1,27 +1,24 @@
-public Optional<SequenceGap> findSequenceGap(String source, Timestamp createdAfter) {
+public void sendFfsRetrievalRequests(List<Integer> list) {
 
-    List<SequenceGap> list = jdbcTemplate.query(
-            GAP_CHECK_SQL,
-            (rs, rowNum) -> new SequenceGap(
-                    rs.getInt("SEQUENCE_NUMBER"),
-                    rs.getInt("PREVIOUS_SEQUENCE_NUMBER")
-            ),
-            source,
-            createdAfter
-    );
+    if (CollectionUtils.isEmpty(list)) return;
 
-    return list.stream().findFirst();
-}
+    Collections.sort(list); // IMPORTANT
 
+    int start = list.get(0);
+    int prev = start;
 
-public class SequenceGap {
-    private final int current;
-    private final int previous;
+    for (int i = 1; i < list.size(); i++) {
+        int current = list.get(i);
 
-    public SequenceGap(int current, int previous) {
-        this.current = current;
-        this.previous = previous;
+        if (current != prev + 1) {
+            // GAP FOUND → send request for previous range
+            sendRequest(start, prev);
+            start = current;
+        }
+
+        prev = current;
     }
 
-    // getters
+    // send last range
+    sendRequest(start, prev);
 }
