@@ -1,24 +1,30 @@
-public void sendFfsRetrievalRequests(List<Integer> list) {
+private List<Integer> findMissingOutputSequences(
+        List<Integer> outputSequenceNumbersList,
+        List<Integer> retrievalErrorSequences) {
 
-    if (CollectionUtils.isEmpty(list)) return;
+    List<Integer> missingOutputSequenceNumbersList = new ArrayList<>();
 
-    Collections.sort(list); // IMPORTANT
-
-    int start = list.get(0);
-    int prev = start;
-
-    for (int i = 1; i < list.size(); i++) {
-        int current = list.get(i);
-
-        if (current != prev + 1) {
-            // GAP FOUND → send request for previous range
-            sendRequest(start, prev);
-            start = current;
-        }
-
-        prev = current;
+    if (CollectionUtils.isEmpty(outputSequenceNumbersList)) {
+        return missingOutputSequenceNumbersList;
     }
 
-    // send last range
-    sendRequest(start, prev);
+    Collections.sort(outputSequenceNumbersList);
+
+    Set<Integer> outputSequenceSet = new HashSet<>(outputSequenceNumbersList);
+    Set<Integer> retrievalErrorSet = CollectionUtils.isEmpty(retrievalErrorSequences)
+            ? Collections.emptySet()
+            : new HashSet<>(retrievalErrorSequences);
+
+    int minSequence = outputSequenceNumbersList.get(0);
+    int maxSequence = outputSequenceNumbersList.get(outputSequenceNumbersList.size() - 1);
+
+    for (int seq = minSequence; seq <= maxSequence; seq++) {
+        if (!outputSequenceSet.contains(seq)
+                && !retrievalErrorSet.contains(seq)) {
+
+            missingOutputSequenceNumbersList.add(seq);
+        }
+    }
+
+    return missingOutputSequenceNumbersList;
 }
