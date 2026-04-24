@@ -1,120 +1,27 @@
-function updateStatus(source, isAlive) {
-    const idMap = {
-        FEDWIRE: "fedwireStatus",
-        FEDNOW: "fednowStatus",
-        RTPS: "rtpsStatus"
-    };
-
-    const el = $("#" + idMap[source]);
-    el.html(isAlive ? "🟢" : "🔴");
-}
-
-
-<span id="fedwireStatus"></span>
-<span id="fednowStatus"></span>
-<span id="rtpsStatus"></span>
-
-
-
-function sendHeartbeatRequest() {
-    console.log("Sending XHR Request: " + getHeartbeatRequestXhrURL);
-
-    $.ajax({
-        type: 'GET',
-        dataType: 'json',
-        contentType: 'application/json',
-        url: getHeartbeatRequestXhrURL,
-        success: function(response) {
-            updateSystemStatus('FEDWIRE', response.fedwireAlive);
-            updateSystemStatus('FEDNOW', response.fedNowAlive);
-            updateSystemStatus('RTPS', response.rtpsAlive);
-        },
-        error: function(e) {
-            if (e.responseJSON && e.responseJSON.errorMessage) {
-                initializeServerErrorWindow(e.responseJSON.errorMessage);
-            } else {
-                console.log("Heartbeat request failed.");
-            }
-        }
-    });
-}
-
-function updateSystemStatus(source, isAlive) {
-    updateFooterStatus(source, isAlive);
-    updateTableStatus(source, isAlive);
-}
-
-function updateFooterStatus(source, isAlive) {
-    var unavailableSelector = '';
-    var aliveSelector = '';
-
-    switch (source) {
-        case 'FEDWIRE':
-            unavailableSelector = '.ffsUnavailable';
-            aliveSelector = '.ffsAlive';
-            break;
-        case 'FEDNOW':
-            unavailableSelector = '.fedNowUnavailable';
-            aliveSelector = '.fedNowAlive';
-            break;
-        case 'RTPS':
-            unavailableSelector = '.ipsUnavailable';
-            aliveSelector = '.ipsAlive';
-            break;
-        default:
-            return;
-    }
-
-    $(unavailableSelector).hide();
-    $(aliveSelector).hide();
-
-    if (isAlive) {
-        $(aliveSelector).show();
-    } else {
-        $(unavailableSelector).show();
-    }
-}
-
-function updateTableStatus(source, isAlive) {
-    var elementId = '';
-
-    switch (source) {
-        case 'FEDWIRE':
-            elementId = 'fedwireStatus';
-            break;
-        case 'FEDNOW':
-            elementId = 'fednowStatus';
-            break;
-        case 'RTPS':
-            elementId = 'rtpsStatus';
-            break;
-        default:
-            return;
-    }
-
-    var $cell = $('#' + elementId);
-
-    // Table exists only on one page, so safely skip on others
-    if ($cell.length === 0) {
-        return;
-    }
-
-    if (isAlive) {
-        $cell.html("<img src='/FedwireConsole/resources/images/alive.png' alt='Alive' />");
-    } else {
-        $cell.html("<img src='/FedwireConsole/resources/images/unavailable.png' alt='Unavailable' />");
-    }
-}
-
-
-.ffsUnavailable,
-.ffsAlive,
-.fedNowUnavailable,
-.fedNowAlive,
-.ipsUnavailable,
-.ipsAlive {
-    display: none;
-}
-
-
-
+SELECT *
+FROM (
+    SELECT 
+        BIZMSGIDR,
+        SOURCE,
+        CASE 
+            WHEN REGEXP_LIKE(SUBSTR(BIZMSGIDR, 17, 7), '^[0-9]+$')
+            THEN INTEGER(SUBSTR(BIZMSGIDR, 17, 7))
+            ELSE NULL
+        END AS SEQUENCE_NUMBER,
+        LAG(
+            CASE 
+                WHEN REGEXP_LIKE(SUBSTR(BIZMSGIDR, 17, 7), '^[0-9]+$')
+                THEN INTEGER(SUBSTR(BIZMSGIDR, 17, 7))
+                ELSE NULL
+            END
+        ) OVER (ORDER BY CREATEDATE DESC) AS PREVIOUS_SEQUENCE_NUMBER
+    FROM (
+        SELECT *
+        FROM FWI.FUNDSTRANSFER
+        WHERE SOURCE = 'FEDWIRE'
+        ORDER BY CREATEDATE DESC
+        FETCH FIRST 2 ROWS ONLY
+    ) x
+) t
+WHERE PREVIOUS_SEQUENCE_NUMBER IS NOT NULL
+  AND SEQUENCE_NUMBER <> PREVIOUS_SEQUENCE_NUMBER + 1;
