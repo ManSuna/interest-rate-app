@@ -1,27 +1,27 @@
-SELECT *
-FROM (
-    SELECT 
-        BIZMSGIDR,
-        SOURCE,
-        CASE 
-            WHEN REGEXP_LIKE(SUBSTR(BIZMSGIDR, 17, 7), '^[0-9]+$')
-            THEN INTEGER(SUBSTR(BIZMSGIDR, 17, 7))
-            ELSE NULL
-        END AS SEQUENCE_NUMBER,
-        LAG(
-            CASE 
-                WHEN REGEXP_LIKE(SUBSTR(BIZMSGIDR, 17, 7), '^[0-9]+$')
-                THEN INTEGER(SUBSTR(BIZMSGIDR, 17, 7))
-                ELSE NULL
-            END
-        ) OVER (ORDER BY CREATEDATE DESC) AS PREVIOUS_SEQUENCE_NUMBER
-    FROM (
-        SELECT *
-        FROM FWI.FUNDSTRANSFER
-        WHERE SOURCE = 'FEDWIRE'
-        ORDER BY CREATEDATE DESC
-        FETCH FIRST 2 ROWS ONLY
-    ) x
-) t
-WHERE PREVIOUS_SEQUENCE_NUMBER IS NOT NULL
-  AND SEQUENCE_NUMBER <> PREVIOUS_SEQUENCE_NUMBER + 1;
+public Optional<SequenceGap> findSequenceGap(String source, Timestamp createdAfter) {
+
+    List<SequenceGap> list = jdbcTemplate.query(
+            GAP_CHECK_SQL,
+            (rs, rowNum) -> new SequenceGap(
+                    rs.getInt("SEQUENCE_NUMBER"),
+                    rs.getInt("PREVIOUS_SEQUENCE_NUMBER")
+            ),
+            source,
+            createdAfter
+    );
+
+    return list.stream().findFirst();
+}
+
+
+public class SequenceGap {
+    private final int current;
+    private final int previous;
+
+    public SequenceGap(int current, int previous) {
+        this.current = current;
+        this.previous = previous;
+    }
+
+    // getters
+}
