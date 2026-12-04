@@ -10,7 +10,6 @@ import {
 } from '../test_utils_Fixtures';
 import {resetStore} from '../../main/common/profile';
 
-
 describe('getLegDetails', () => {
 
     const screen = 'enquiries';
@@ -38,6 +37,7 @@ describe('getLegDetails', () => {
     });
 
     function createStore(featureId) {
+
         const state = Create.state();
 
         state.featureLoader.screens[screen] = {
@@ -53,6 +53,7 @@ describe('getLegDetails', () => {
     }
 
     function mockRequest(url, query, status = 200, response = []) {
+
         return nock(WEB_API_DOMAIN)
             .get('/ips-console' + url)
             .query(query)
@@ -67,6 +68,7 @@ describe('getLegDetails', () => {
         query,
         featureId
     ) {
+
         const store = createStore(featureId);
 
         const scope = mockRequest(url, query);
@@ -151,29 +153,53 @@ describe('getLegDetails', () => {
         );
     });
 
+    async function verifyMissingId(initialRows) {
+
+        const store = createStore(VALUE_FEATURE_ID);
+
+        let actualQuery;
+
+        const scope = nock(WEB_API_DOMAIN)
+            .get('/ips-console' + valueUrl)
+            .query(query => {
+                actualQuery = query;
+                return true;
+            })
+            .reply(200, [], {
+                'Content-Type': 'application/json'
+            });
+
+        await store.dispatch(
+            actions.getLegDetails(
+                screen,
+                initialRows,
+                valueUrl,
+                rowId
+            )
+        );
+
+        expect(scope.isDone()).toBe(true);
+
+        console.log('Missing ID query:', actualQuery);
+
+        expect(actualQuery).toEqual({
+            dwTransactionId: '0'
+        });
+    }
+
     it('should use zero when dwTransactionId is null', async () => {
 
-        await verifyRequest(
-            [{
-                dwTransactionId: null,
-                transactionId: 'TXN006'
-            }],
-            valueUrl,
-            {dwTransactionId: '0'},
-            VALUE_FEATURE_ID
-        );
+        await verifyMissingId([{
+            dwTransactionId: null,
+            transactionId: 'TXN006'
+        }]);
     });
 
     it('should use zero when both internal IDs are missing', async () => {
 
-        await verifyRequest(
-            [{
-                transactionId: 'TXN007'
-            }],
-            valueUrl,
-            {dwTransactionId: '0'},
-            VALUE_FEATURE_ID
-        );
+        await verifyMissingId([{
+            transactionId: 'TXN007'
+        }]);
     });
 
     it('should handle an empty transaction messages response', async () => {
@@ -207,7 +233,11 @@ describe('getLegDetails', () => {
             actions.setTransactionMessages(
                 screen,
                 rowId,
-                [],
+                {
+                    headers: {},
+                    payload: [],
+                    status: 200
+                },
                 'TXN008'
             )
         );
@@ -248,26 +278,17 @@ describe('getLegDetails', () => {
 
         expect(scope.isDone()).toBe(true);
 
-        const expectedAction = actions.setTransactionMessages(
-            screen,
-            rowId,
-            response,
-            'TXN009'
-        );
-
-        expect(store.getActions()).toEqual(
-            expect.arrayContaining([
-                expect.objectContaining({
-                    type: expectedAction.type,
-                    screen: screen,
-                    rowId: rowId,
-                    transactionId: 'TXN009',
-                    transactionMessages: expect.arrayContaining([
-                        expect.objectContaining(response[0]),
-                        expect.objectContaining(response[1])
-                    ])
-                })
-            ])
+        expect(store.getActions()).toContainEqual(
+            actions.setTransactionMessages(
+                screen,
+                rowId,
+                {
+                    headers: {},
+                    payload: response,
+                    status: 200
+                },
+                'TXN009'
+            )
         );
     });
 
@@ -292,7 +313,7 @@ describe('getLegDetails', () => {
                 )
             );
         } catch (error) {
-            // The request may propagate the API error.
+            // The action creator may propagate the error.
         }
 
         expect(scope.isDone()).toBe(true);
@@ -345,10 +366,3 @@ describe('getLegDetails', () => {
         );
     });
 });
-
-
-npx jest src/test/featureLoader/action_creators.js \
--t "getLegDetails" --runInBand
-
-npx jest src/test/featureLoader/action_creators.js \
--t "getLegDetails" --runInBand --coverage
