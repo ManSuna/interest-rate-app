@@ -1,46 +1,354 @@
-it('loads legs for value transactions', () => {
-    // Given
+import nock from 'nock';
+import configureMockStore from 'redux-mock-store';
+import thunk from 'redux-thunk';
+import * as actions from '../../main/featureLoader/action_creators';
+import {Create} from '../../main/state_factory';
+import {
+    startWebApiContext,
+    stopWebApiContext,
+    WEB_API_DOMAIN
+} from '../test_utils_Fixtures';
+import {resetStore} from '../../main/common/profile';
+
+
+describe('getLegDetails', () => {
+
     const screen = 'enquiries';
+    const rowId = 0;
 
-    const initialRows = [{
-        dwTransactionId: '123',
-        transactionId: 'TXN002'
-    }];
-
-    const url =
+    const valueUrl =
         '/vlapi/ips/v1.0/enquiry/transactionMessages';
 
-    const state = Create.state();
+    const nonValueUrl =
+        '/vlapi/ips/v1.0/enquiry/paymentAdminMessages';
 
-    state.featureLoader.screens[screen] = {
-        selectedFeature: {
-            id: 141,
-            currencyFields: []
+    const VALUE_FEATURE_ID = 141;
+    const NON_VALUE_FEATURE_ID = 140;
+
+    const mockStore = configureMockStore([thunk]);
+
+    beforeEach(() => {
+        startWebApiContext();
+    });
+
+    afterEach(() => {
+        stopWebApiContext();
+        nock.cleanAll();
+        resetStore();
+    });
+
+    function createStore(featureId) {
+        const state = Create.state();
+
+        state.featureLoader.screens[screen] = {
+            ...state.featureLoader.screens[screen],
+            selectedFeature: {
+                id: featureId,
+                category: 'Transaction',
+                currencyFields: []
+            }
+        };
+
+        return mockStore(state);
+    }
+
+    function mockRequest(url, query, status = 200, response = []) {
+        return nock(WEB_API_DOMAIN)
+            .get('/ips-console' + url)
+            .query(query)
+            .reply(status, response, {
+                'Content-Type': 'application/json'
+            });
+    }
+
+    async function verifyRequest(
+        initialRows,
+        url,
+        query,
+        featureId
+    ) {
+        const store = createStore(featureId);
+
+        const scope = mockRequest(url, query);
+
+        await store.dispatch(
+            actions.getLegDetails(
+                screen,
+                initialRows,
+                url,
+                rowId
+            )
+        );
+
+        expect(scope.isDone()).toBe(true);
+    }
+
+    it('should retrieve legs for a value transaction', async () => {
+
+        await verifyRequest(
+            [{
+                dwTransactionId: '123',
+                transactionId: 'TXN001'
+            }],
+            valueUrl,
+            {dwTransactionId: '123'},
+            VALUE_FEATURE_ID
+        );
+    });
+
+    it('should retrieve legs for a non-value transaction', async () => {
+
+        await verifyRequest(
+            [{
+                paymentAdminTxnId: '456',
+                transactionId: 'TXN002'
+            }],
+            nonValueUrl,
+            {paymentAdminTxnId: '456'},
+            NON_VALUE_FEATURE_ID
+        );
+    });
+
+    it('should use paymentAdminTxnId when both IDs are present', async () => {
+
+        await verifyRequest(
+            [{
+                paymentAdminTxnId: '456',
+                dwTransactionId: '123',
+                transactionId: 'TXN003'
+            }],
+            nonValueUrl,
+            {paymentAdminTxnId: '456'},
+            NON_VALUE_FEATURE_ID
+        );
+    });
+
+    it('should use dwTransactionId when paymentAdminTxnId is null', async () => {
+
+        await verifyRequest(
+            [{
+                paymentAdminTxnId: null,
+                dwTransactionId: '123',
+                transactionId: 'TXN004'
+            }],
+            valueUrl,
+            {dwTransactionId: '123'},
+            VALUE_FEATURE_ID
+        );
+    });
+
+    it('should use dwTransactionId when paymentAdminTxnId is undefined', async () => {
+
+        await verifyRequest(
+            [{
+                paymentAdminTxnId: undefined,
+                dwTransactionId: '123',
+                transactionId: 'TXN005'
+            }],
+            valueUrl,
+            {dwTransactionId: '123'},
+            VALUE_FEATURE_ID
+        );
+    });
+
+    it('should use zero when dwTransactionId is null', async () => {
+
+        await verifyRequest(
+            [{
+                dwTransactionId: null,
+                transactionId: 'TXN006'
+            }],
+            valueUrl,
+            {dwTransactionId: '0'},
+            VALUE_FEATURE_ID
+        );
+    });
+
+    it('should use zero when both internal IDs are missing', async () => {
+
+        await verifyRequest(
+            [{
+                transactionId: 'TXN007'
+            }],
+            valueUrl,
+            {dwTransactionId: '0'},
+            VALUE_FEATURE_ID
+        );
+    });
+
+    it('should handle an empty transaction messages response', async () => {
+
+        const store = createStore(NON_VALUE_FEATURE_ID);
+
+        const initialRows = [{
+            paymentAdminTxnId: '456',
+            transactionId: 'TXN008'
+        }];
+
+        const scope = mockRequest(
+            nonValueUrl,
+            {paymentAdminTxnId: '456'},
+            200,
+            []
+        );
+
+        await store.dispatch(
+            actions.getLegDetails(
+                screen,
+                initialRows,
+                nonValueUrl,
+                rowId
+            )
+        );
+
+        expect(scope.isDone()).toBe(true);
+
+        expect(store.getActions()).toContainEqual(
+            actions.setTransactionMessages(
+                screen,
+                rowId,
+                [],
+                'TXN008'
+            )
+        );
+    });
+
+    it('should retrieve and dispatch non-value transaction messages', async () => {
+
+        const store = createStore(NON_VALUE_FEATURE_ID);
+
+        const initialRows = [{
+            paymentAdminTxnId: '456',
+            transactionId: 'TXN009'
+        }];
+
+        const response = [{
+            messageId: 'MSG001',
+            messageType: 'pain.013.001.07'
+        }, {
+            messageId: 'MSG002',
+            messageType: 'pacs.002.001.10'
+        }];
+
+        const scope = mockRequest(
+            nonValueUrl,
+            {paymentAdminTxnId: '456'},
+            200,
+            response
+        );
+
+        await store.dispatch(
+            actions.getLegDetails(
+                screen,
+                initialRows,
+                nonValueUrl,
+                rowId
+            )
+        );
+
+        expect(scope.isDone()).toBe(true);
+
+        const expectedAction = actions.setTransactionMessages(
+            screen,
+            rowId,
+            response,
+            'TXN009'
+        );
+
+        expect(store.getActions()).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({
+                    type: expectedAction.type,
+                    screen: screen,
+                    rowId: rowId,
+                    transactionId: 'TXN009',
+                    transactionMessages: expect.arrayContaining([
+                        expect.objectContaining(response[0]),
+                        expect.objectContaining(response[1])
+                    ])
+                })
+            ])
+        );
+    });
+
+    async function verifyError(createInterceptor) {
+
+        const store = createStore(NON_VALUE_FEATURE_ID);
+
+        const initialRows = [{
+            paymentAdminTxnId: '456',
+            transactionId: 'TXN010'
+        }];
+
+        const scope = createInterceptor();
+
+        try {
+            await store.dispatch(
+                actions.getLegDetails(
+                    screen,
+                    initialRows,
+                    nonValueUrl,
+                    rowId
+                )
+            );
+        } catch (error) {
+            // The request may propagate the API error.
         }
-    };
 
-    const dispatch = jest.fn();
-    const getState = () => state;
+        expect(scope.isDone()).toBe(true);
 
-    const spy = jest.spyOn(xhr, 'get')
-        .mockResolvedValue({
-            ok: true,
-            status: 200,
-            json: () => Promise.resolve([])
-        });
+        const successAction = actions.setTransactionMessages(
+            screen,
+            rowId,
+            [],
+            'TXN010'
+        );
 
-    // When
-    const promise = actions.getLegDetails(
-        screen, initialRows, url, 0
-    )(dispatch, getState);
+        expect(
+            store.getActions().filter(
+                action => action.type === successAction.type
+            )
+        ).toEqual([]);
+    }
 
-    // Then
-    return promise.then(() => {
-        expect(spy).toHaveBeenCalledWith(
-            dispatch,
-            state,
-            url + '?dwTransactionId=123',
-            false
+    it('should handle a bad request response', async () => {
+
+        await verifyError(() =>
+            mockRequest(
+                nonValueUrl,
+                {paymentAdminTxnId: '456'},
+                400,
+                {message: 'Bad Request'}
+            )
+        );
+    });
+
+    it('should handle an internal server error', async () => {
+
+        await verifyError(() =>
+            mockRequest(
+                nonValueUrl,
+                {paymentAdminTxnId: '456'},
+                500,
+                {message: 'Internal Server Error'}
+            )
+        );
+    });
+
+    it('should handle a network connection failure', async () => {
+
+        await verifyError(() =>
+            nock(WEB_API_DOMAIN)
+                .get('/ips-console' + nonValueUrl)
+                .query({paymentAdminTxnId: '456'})
+                .replyWithError('Connection failed')
         );
     });
 });
+
+
+npx jest src/test/featureLoader/action_creators.js \
+-t "getLegDetails" --runInBand
+
+npx jest src/test/featureLoader/action_creators.js \
+-t "getLegDetails" --runInBand --coverage
